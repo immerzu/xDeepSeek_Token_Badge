@@ -7,6 +7,48 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
+## [1.3.2] — 2026-12-06
+
+### Neu
+- **DeepSeek zeigt seit 06.12.2026 selbst einen Verbrauchsblock** — die Daten des Popups
+  „Verbrauch dieser Runde" (Button unter jeder Antwort: Kosten, Cache-Treffer, Cache-Miss,
+  Ausgabe, „Kontextnutzung bis zu diesem Turn: X %"). Die Daten kommen **nur live** im
+  Antwort-Stream (`/chat/completion`, BATCH-Frame `{p:"usage_breakdown", v:{…}}`) und stehen
+  **nicht** in `history_messages`.
+- **Das Badge übernimmt DeepSeeks eigenen Prozentwert** (`footer.progress`, 0..1) für die
+  Prozentangabe und die Rotfärbung, sobald er live vorliegt. Die absolute Zahl bleibt
+  `accumulated_token_usage`. Ohne Live-Wert (Chat öffnen, Reload) rechnet das Badge wie bisher
+  gegen 962K.
+- **Der Endstand wird direkt aus dem Stream gelesen** (`accumulated_token_usage` im BATCH-Frame) —
+  Badge und Prozent stimmen damit sofort nach der Antwort, das History-Nachladen bleibt als
+  Absicherung.
+- **Tooltip nennt jetzt den Rundenverbrauch und die Kosten**, z. B.
+  `Diese Runde: Eingabe Cache-Treffer: 16,256 tokens · Eingabe Cache-Miss: 137 tokens · Ausgabe: 15 tokens`
+  und `Kosten: $0.000078318 · Geschätzt zu Nebenzeittarifen`.
+
+### Behoben
+- **Der Verbrauchsblock wurde zunächst nicht erkannt:** Die BATCH-Frames sind Patch-Listen
+  `{p:"usage_breakdown", v:{…}}` — der Name ist der **Wert** von `p`, kein Objekt-Key. Der Parser
+  sucht deshalb zusätzlich nach `p`-Patches (`findPatchValue`).
+
+### Gemessen (06.12.2026, Testchat)
+- `progress` verhält sich proportional zu `accumulated_token_usage`, Nenner ≈ **1.015.800**:
+  11.010 → 1,0839 % · 11.043 → 1,0871 % · 16.186 → 1,5934 % · 16.222 → 1,5970 %.
+- DeepSeeks Prozent erreicht an der Sendegrenze (962.000) nur ≈ 94,7 % — das erklärt die frühere
+  Beobachtung „Meldung kommt schon bei 94 %".
+- Typische Werte pro Turn: `Eingabe Cache-Treffer` $0.003/1M · `Cache-Miss` $0.15/1M ·
+  `Ausgabe` $0.6/1M; der Block trägt `badges: [{text:"Kostenlos"}]` und
+  `description: "Geschätzt zu Nebenzeittarifen"`.
+
+### Verifiziert
+- Debug-Lauf (1.3.1.2) und Finale (1.3.2) in Tampermonkey 5.5.1: `Stream-Endstand → … (mit
+  Verbrauchsblock)`, Tooltip `DeepSeek-Zähler: 1,08 % Kontextnutzung („Verbrauch dieser Runde")`.
+- Prioritätsnachweis: `xdsTokenBadge.limitOverride = 20000` → Badge vor dem Senden `82 %`, nach dem
+  Live-Turn `2 %` (DeepSeeks Zähler) — Override danach entfernt.
+- Testchats nach dem Lauf gelöscht.
+
+---
+
 ## [1.2.8] — 2026-11-16
 
 ### Behoben

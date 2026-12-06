@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         xDeepSeek Token Badge
 // @namespace    https://greasyfork.org/de/users/1629833-immerzu
-// @version      1.2.8
+// @version      1.3.2
 // @description  Zeigt den aktuellen Kontext-Füllstand (Token) als schwebendes Badge im DeepSeek-Chat an.
 // @description:en  Shows the current context window usage (tokens) as a floating badge in the DeepSeek web chat.
 // @description:ru  Показывает текущий уровень заполнения контекстного окна (токены) в виде плавающего значка в веб-чате DeepSeek.
@@ -32,6 +32,13 @@
  * Die Kontextgrenze wird aus den DeepSeek-Settings gelesen
  * (/api/v0/client/settings?scope=model|main, Feld file_feature.token_limit bzw.
  * normal_history_and_file_token_limit); DEFAULT_CONTEXT_SIZE gilt nur als Rückfall.
+ *
+ * Seit 06.12.2026 liefert der Antwort-Stream (/chat/completion) am Ende einen
+ * Verbrauchsblock "usage_breakdown" — die Daten des DeepSeek-Popups „Verbrauch
+ * dieser Runde": Kosten, Cache-Treffer/Cache-Miss, Ausgabe und in
+ * footer.progress DeepSeeks EIGENE Kontextnutzung (0..1). Das Badge übernimmt
+ * diesen Prozentwert, sobald er vorliegt; die absolute Zahl bleibt der
+ * accumulated_token_usage-Wert. Ohne Live-Wert rechnet es wie bisher gegen 962K.
  */
 
 (function () {
@@ -117,6 +124,7 @@
     let learnedSource  = '';
     let observedMax    = 0;       // größter je gesehener Tokenstand
     let chatFull       = null;    // { at, text } wenn DeepSeek den Chat als voll gemeldet hat
+    let turnUsage      = null;    // letzter "usage_breakdown" aus dem Stream (Kosten + DeepSeeks Prozent)
     let modelLimits    = {};      // model_type -> { plain, thinking }
     let globalLimit    = null;    // normal_history_and_file_token_limit
     let currentModel   = null;
@@ -438,7 +446,12 @@
             ]);
             return;
         }
-        const rawPct = tokens / contextSize * 100;
+        // DeepSeeks eigene Kontextnutzung (footer.progress) hat Vorrang — sie zählt gegen
+        // einen eigenen Nenner (~1.016.000) und ist die Referenz der Web-App
+        // („Verbrauch dieser Runde"). Ohne Live-Wert rechnet das Badge wie bisher gegen 962K.
+        const hasDeepSeekPct = !!(turnUsage && turnUsage.session === currentSession && Number.isFinite(turnUsage.progress));
+        const rawPct = hasDeepSeekPct ? turnUsage.progress * 100 : tokens / contextSize * 100;
+        const ownPct = tokens / contextSize * 100;
         const pct = rawPct > 0 && rawPct < 1 ? '<1' : String(Math.round(rawPct));
         const warn = chatFull ? '⚠ ' : '';
         // Prozentangabe ab 90 % Füllstand rot: eigener Span, damit NUR die Zahl rot wird
@@ -455,8 +468,12 @@
                 : (stale
                     ? 'Letzter bekannter Wert für diesen Chat (Server lieferte nur ein Delta)'
                     : 'Aktueller Wert aus der Server-Antwort'),
-            `Exakt: ${tokens.toLocaleString()} von ${contextSize.toLocaleString()} Token (${rawPct.toFixed(2).replace('.', ',')} %)`,
+            `Exakt: ${tokens.toLocaleString()} Token · Fenster ${contextSize.toLocaleString()} (${ownPct.toFixed(2).replace('.', ',')} %)`,
             `Kontext ${contextSize.toLocaleString()} · ${contextSource}${fileLimit && fileLimit !== contextSize ? ` · Datei-Limit ${fileLimit.toLocaleString()}` : ''}`,
+            ...(hasDeepSeekPct
+                ? [`DeepSeek-Zähler: ${rawPct.toFixed(2).replace('.', ',')} % Kontextnutzung („Verbrauch dieser Runde")`]
+                : []),
+            ...usageTipLines(),
             ...(chatFull ? (chatFull.kind === 'length'
                 ? [
                     '⚠ Längenbegrenzung erreicht — neuer Chat nötig',
@@ -717,6 +734,124 @@
         return json && json.data ? json.data.biz_data || null : null;
     }
 
+    // ---------------------------------------------------------------------
+    // Verbrauchsblock aus dem Antwort-Stream (usage_breakdown, seit 06.12.2026)
+    // ---------------------------------------------------------------------
+    // Der SSE-Stream endet mit einem BATCH-Frame:
+    //   {"p":"response","o":"BATCH","v":[{p:"accumulated_token_usage",v:16186},
+    //     {p:"usage_breakdown",v:{title,description,badges,cost,sections:[{items:[…]}],
+    //       footer:{text:"Kontextnutzung bis zu diesem Turn: 2%",progress:0.0159…}}}]}
+    // items[]: {title:"Eingabe",subtitle:"Cache-Treffer|Cache-Miss",unit_price,quantity,cost}
+    // gemessen 06.12.2026: progress × 1.015.800 ≈ accumulated_token_usage
+    //   (11.010 → 1,0839 % · 11.043 → 1,0871 % · 16.186 → 1,5934 %).
+    // Der Prozentwert ist DeepSeeks eigene Zählung und damit die Referenz für das Badge.
+    function eachSseJson(text, fn) {
+        if (typeof text !== 'string' || !text) return;
+        for (const line of text.split(/\r?\n/)) {
+            const t = line.trim();
+            if (!t.startsWith('data:')) continue;
+            const payload = t.slice(5).trim();
+            if (!payload || payload === '[DONE]') continue;
+            try { fn(JSON.parse(payload)); } catch (err) { /* Teilframe oder kein JSON */ }
+        }
+    }
+
+    function findKeyDeep(node, key, depth) {
+        if (!node || typeof node !== 'object' || depth > 10) return null;
+        if (Object.prototype.hasOwnProperty.call(node, key)) return node[key];
+        for (const k of Object.keys(node)) {
+            const found = findKeyDeep(node[k], key, depth + 1);
+            if (found !== null && found !== undefined) return found;
+        }
+        return null;
+    }
+
+    // Die BATCH-Frames sind Patch-Listen der Form {p:"feldname", o:"SET"|"APPEND", v:wert}.
+    // Der Verbrauchsblock steht als Patch {p:"usage_breakdown", v:{…}} — also NICHT als
+    // Objekt-Key, sondern als Wert von "p". (Fund am 06.12.2026: der Key-Lookup griff nicht.)
+    function findPatchValue(node, name, depth) {
+        if (!node || typeof node !== 'object' || depth > 10) return null;
+        if (node.p === name && node.v !== undefined && node.v !== null) return node.v;
+        for (const k of Object.keys(node)) {
+            const found = findPatchValue(node[k], name, depth + 1);
+            if (found !== null && found !== undefined) return found;
+        }
+        return null;
+    }
+
+    function parseQuantity(q) {
+        if (typeof q !== 'string') return null;
+        const n = parseInt(q.replace(/[^0-9]/g, ''), 10);
+        return Number.isFinite(n) ? n : null;
+    }
+
+    // Liefert { usage, tokens } aus dem SSE-Text — usage = letzter usage_breakdown,
+    // tokens = höchster accumulated_token_usage-Wert des Streams.
+    function usageFromStream(text) {
+        let usage = null;
+        let tokens = null;
+        eachSseJson(text, (json) => {
+            const u = findPatchValue(json, 'usage_breakdown', 0) || findKeyDeep(json, 'usage_breakdown', 0);
+            if (u && typeof u === 'object') usage = u;
+            const patched = findPatchValue(json, 'accumulated_token_usage', 0);
+            const plain = findKeyDeep(json, 'accumulated_token_usage', 0);
+            const best = Math.max(
+                typeof patched === 'number' && Number.isFinite(patched) ? patched : -1,
+                typeof plain === 'number' && Number.isFinite(plain) ? plain : -1
+            );
+            if (best >= 0 && (tokens === null || best > tokens)) tokens = best;
+        });
+        return usage !== null || tokens !== null ? { usage, tokens } : null;
+    }
+
+    function applyUsageBreakdown(ub, sessionId) {
+        if (!ub || typeof ub !== 'object') { turnUsage = null; return null; }
+        const footer = ub.footer && typeof ub.footer === 'object' ? ub.footer : {};
+        const items = [];
+        const sections = Array.isArray(ub.sections) ? ub.sections : [];
+        for (const section of sections) {
+            const list = section && Array.isArray(section.items) ? section.items : [];
+            for (const item of list) items.push(item || {});
+        }
+        const cost = Array.isArray(ub.cost) && ub.cost[0] && typeof ub.cost[0] === 'object' ? ub.cost[0] : null;
+        turnUsage = {
+            session: sessionId || currentSession,
+            progress: typeof footer.progress === 'number' && footer.progress >= 0 ? footer.progress : null,
+            footerText: typeof footer.text === 'string' ? footer.text : '',
+            cost: cost && cost.value ? String(cost.value) : '',
+            currency: cost && cost.currency ? String(cost.currency) : '',
+            note: typeof ub.description === 'string' ? ub.description : '',
+            badge: Array.isArray(ub.badges) && ub.badges[0] ? String(ub.badges[0].text || '') : '',
+            items: items.map((it) => ({
+                title: typeof it.title === 'string' ? it.title : '',
+                subtitle: typeof it.subtitle === 'string' ? it.subtitle : '',
+                price: typeof it.unit_price === 'string' ? it.unit_price : '',
+                qty: typeof it.quantity === 'string' ? it.quantity : '',
+                cost: typeof it.cost === 'string' ? it.cost : '',
+                tokens: parseQuantity(it.quantity)
+            })),
+            at: Date.now()
+        };
+        return turnUsage;
+    }
+
+    // Tooltip-Zeilen aus dem Verbrauchsblock (nur für die aktuelle Session).
+    function usageTipLines() {
+        if (!turnUsage || turnUsage.session !== currentSession) return [];
+        const lines = [];
+        if (turnUsage.items.length) {
+            const parts = turnUsage.items
+                .map((it) => `${it.title}${it.subtitle ? ' ' + it.subtitle : ''}: ${it.qty || '?'}`)
+                .join(' · ');
+            lines.push(`Diese Runde: ${parts}`);
+        }
+        if (turnUsage.cost) {
+            lines.push(`Kosten: ${turnUsage.cost}${turnUsage.note ? ' · ' + turnUsage.note : ''}`);
+        }
+        return lines;
+    }
+
+
     function sessionIdFromUrl(url) {
         try { return new URL(url, location.origin).searchParams.get('chat_session_id'); }
         catch (err) { log('session id error', err); return null; }
@@ -843,6 +978,9 @@
         if (!sessionId || sessionId === currentSession) return;
         currentSession = sessionId;
         lastValue = null;
+        // Verbrauchsblock gehört zum Chat — beim Wechsel nicht als aktuell anzeigen
+        // (außer er wurde bereits für genau diese Session geparst).
+        turnUsage = turnUsage && turnUsage.session === sessionId ? turnUsage : null;
         const known = recall(sessionId);
         chatFull = loadChatFull(sessionId);
         if (known !== null) {
@@ -1092,10 +1230,26 @@
                         })
                         .catch(err => log('json parse error', err));
                 }
-                // Antwort-Stream per fetch (Sicherheitsnetz): am Ende Tokenstand nachladen.
+                // Antwort-Stream per fetch: Endstand + Verbrauchsblock direkt auswerten
+                // (seit 06.12.2026 liefert der Stream beides selbst).
                 if (url && url.includes(COMPLETION_FRAGMENT)) {
+                    const streamHeaders = headersFromFetchArgs(args);
                     response.clone().text()
-                        .then(() => refreshAfterAnswer(sessionFromLocation() || currentSession, headersFromFetchArgs(args)))
+                        .then((text) => {
+                            const sid = sessionFromLocation() || currentSession;
+                            const stream = usageFromStream(text);
+                            if (stream) {
+                                if (stream.usage) applyUsageBreakdown(stream.usage, sid);
+                                if (Number.isFinite(stream.tokens) && stream.tokens > 0) {
+                                    handle(stream.tokens, sid);
+                                    log('Stream(fetch)-Endstand →', stream.tokens, sid,
+                                        stream.usage ? '(mit Verbrauchsblock)' : '(ohne Verbrauchsblock)');
+                                } else if (stream.usage) {
+                                    renderValue(lastValue, lastStale);   // Prozent/Kosten neu zeichnen
+                                }
+                            }
+                            return refreshAfterAnswer(sid, streamHeaders);
+                        })
                         .catch(err => log('completion fetch error', err));
                 }
             } catch (err) {
@@ -1142,6 +1296,19 @@
                         const sid = sessionIdFromBody(body) || sessionFromLocation() || currentSession;
                         // Ablehnung erkennen: Nachrichtenlimit ODER Längenbegrenzung (Kontext + Prompt)
                         checkChatFullText(this.responseText, promptTokens);
+                        // Seit 06.12.2026 liefert der Stream Endstand und Verbrauchsblock
+                        // (usage_breakdown) selbst — dann sofort anzeigen, ohne Nachladen.
+                        const stream = usageFromStream(this.responseText);
+                        if (stream) {
+                            if (stream.usage) applyUsageBreakdown(stream.usage, sid);
+                            if (Number.isFinite(stream.tokens) && stream.tokens > 0) {
+                                handle(stream.tokens, sid);
+                                log('Stream-Endstand →', stream.tokens, sid,
+                                    stream.usage ? '(mit Verbrauchsblock)' : '(ohne Verbrauchsblock)');
+                            } else if (stream.usage) {
+                                renderValue(lastValue, lastStale);   // Prozent/Kosten neu zeichnen
+                            }
+                        }
                         log('Antwort-Stream beendet → History nachladen', sid);
                         refreshAfterAnswer(sid, self.__tokenbadge_headers);
                     } catch (err) { log('completion hook error', err); }
@@ -1188,5 +1355,6 @@
         };
     }
 
-    log('xDeepSeek Token Badge v1.2.8 geladen.');
+    log('xDeepSeek Token Badge v1.3.2 geladen.');
 })();
+

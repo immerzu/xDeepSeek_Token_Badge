@@ -5,7 +5,7 @@ Ein Tampermonkey-Userscript, das den aktuellen **Kontext-Füllstand** des DeepSe
 **Autor:** [immerzu](https://greasyfork.org/de/users/1629833-immerzu)  
 **Lizenz:** MIT  
 **Plattform:** [GreasyFork](https://greasyfork.org/de)  
-**Version:** 1.0.4
+**Version:** 1.3.2
 
 ---
 

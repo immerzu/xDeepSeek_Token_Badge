@@ -9,6 +9,7 @@ Dieser Ordner ist das dauerhafte Gedächtnis des Projekts. **Vor** Arbeiten am S
 |---|---|---|
 | [`HANDOVER_20260910.md`](HANDOVER_20260910.md) | Ursprüngliches Projektgedächtnis: Auftrag, Skript-Fakten, GF-Veröffentlichung (ID 595207), Sync-Einrichtung, Blocker — plus Nachtrag der zweiten Session. | 2026-09-10 |
 | [`ANALYSE-20260910-deepseek-history-cache-und-anzeige.md`](ANALYSE-20260910-deepseek-history-cache-und-anzeige.md) | **Zentrale Analyse:** warum das Badge leer blieb (History-Cache `MERGE`/`REPLACE`, XHR statt fetch), Fix v1.0.3, Realitätsprüfung der Zahl, Kontextgrenze 890.880 + Fix v1.0.4, Codeanker, offene Punkte. | 2026-09-10 |
+| [`ANALYSE-20261206-usage-breakdown.md`](ANALYSE-20261206-usage-breakdown.md) | **DeepSeek-Update 06.12.2026:** neuer Verbrauchsblock im Antwort-Stream (`usage_breakdown`: Kosten, Cache-Treffer/-Miss, `footer.progress` = DeepSeeks Kontextnutzung, Nenner ≈ 1.015.800). Umbau in v1.3.2, Codeanker, weitere Seiten-Neuerungen (TTS, resume_stream, Suche). | 2026-12-06 |
 | [`TESTEN-userscript-deepseek.md`](TESTEN-userscript-deepseek.md) | Rezept, wie eine Änderung am echten DeepSeek-Chat verifiziert wird (Werkzeuge, Befehle, erwartete Checks, Fallstricke). | 2026-09-10 |
 
 ## Kurzfassung des aktuellen Stands
@@ -83,3 +84,20 @@ Dieser Ordner ist das dauerhafte Gedächtnis des Projekts. **Vor** Arbeiten am S
   `F:\001_Coding_Projekte\!Wichtiges\DSH_Update_Start_Dateien\.playwright-mcp\` liegen.
 - **Offener Nebenbefund (nicht geändert):** Bei „Neuer Chat" (URL `/`, noch ohne Session) bleibt der
   Wert des vorherigen Chats stehen, statt `--` zu zeigen.
+
+## Nachtrag v1.3.2 (2026-12-06)
+
+- **DeepSeek-Update:** Neuer Button „Verbrauch dieser Runde" unter Antworten mit Popup
+  „Verbrauchtes Kontingent" (Kosten, Cache-Treffer/-Miss, Ausgabe, „Kontextnutzung bis zu diesem
+  Turn: X %"). Die Daten stehen nur im SSE-Stream (`usage_breakdown`), **nicht** in
+  `history_messages`; der Name ist der Wert von `p` (`{"p":"usage_breakdown","v":{…}}`), kein
+  Objekt-Key. Details: [`ANALYSE-20261206-usage-breakdown.md`](ANALYSE-20261206-usage-breakdown.md).
+- **Badge v1.3.2:** übernimmt live `footer.progress` als Prozentwert (Referenz der Web-App) und
+  liest den Stream-Endstand direkt (`accumulated_token_usage`); absoluter Nenner bleibt 962.000.
+  Tooltip zeigt zusätzlich Rundenverbrauch und Kosten.
+- **Nenner-Messung:** `progress × 1.015.800 ≈ accumulated_token_usage` (vier Stützstellen) — an der
+  Sendegrenze 962.000 zeigt DeepSeek daher ≈ 94,7 %.
+- **Testweg geändert:** Datei-Import über `browser_file_upload` reagierte zuletzt nicht mehr
+  (kein ask.html); funktioniert hat der Import per lokalem HTTP-Server
+  (`node`-Server auf 127.0.0.1 → TM „Hilfsmittel → Von URL importieren"). Bei kurzen
+  Testnachrichten lohnt ein Blick auf `usage_breakdown` — sonst bleibt es bei der 962K-Rechnung.
