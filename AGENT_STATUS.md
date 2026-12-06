@@ -21,11 +21,15 @@ Antwort-Stream). Das Badge soll dessen offizielle Kontextnutzung und den Endstan
 - Testchats gelöscht, Override entfernt.
 
 ## Offene Aufgaben
-- Commit + Push, GitHub-Release `v1.3.2`, GF-Sync anstoßen und Version prüfen. → erledigt, **GF blockiert**:
-  `https://greasyfork.org/de/scripts/595207-xdeepseek-token-badge` liefert **404**, das Skript fehlt
-  auch in der eigenen GF-Skriptliste. Sync/Verifikation daher nicht möglich — Neuveröffentlichung klären.
+- **GF erledigt:** Altes Skript 595207 war 404 → neu angelegt als **609357**
+  (`https://greasyfork.org/de/scripts/609357-xdeepseek-token-badge`), Version 1.3.2, Lizenz MIT,
+  Sprache Deutsch, öffentlich. Sync eingerichtet: Code `main/xdeepseek-token-badge.user.js`,
+  Zusatzinfos `main/description.md` (Markdown), `sync_type = automatic`; Zusatzinfos wurden beim
+  Anlegen bereits gezogen (DE/RU/EN enthalten).
 - Version in `!Ausgabe/` ablegen, Hash-Gleichheit prüfen. → erledigt (Hash `F115F93F…`).
 - `description.md` (GF-Zusatzinfos) und `README.md` um das neue Feature ergänzen. → erledigt.
+- Rest: Sichtprüfung im Browser (Installationslink, öffentliche Suche) und ggf. Webhook statt
+  periodischem Sync.
 
 ## Bekannte Grenzen
 - Prozentwert live nur nach einer Antwort; beim Öffnen/Reload rechnet das Badge gegen 962.000.

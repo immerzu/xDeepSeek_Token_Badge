@@ -101,7 +101,8 @@ Dieser Ordner ist das dauerhafte Gedächtnis des Projekts. **Vor** Arbeiten am S
   (kein ask.html); funktioniert hat der Import per lokalem HTTP-Server
   (`node`-Server auf 127.0.0.1 → TM „Hilfsmittel → Von URL importieren"). Bei kurzen
   Testnachrichten lohnt ein Blick auf `usage_breakdown` — sonst bleibt es bei der 962K-Rechnung.
-- **⚠ Greasy Fork: Skript nicht mehr erreichbar (06.12.2026).** `…/scripts/595207-xdeepseek-token-badge`
-  und die JSON-URL liefern **404**; in der eigenen Skriptliste (xYTDownloader, xLoader, xVKDownloader,
-  xDSH Costs, xCodex Costs) fehlt es. GF-Sync und Versionsprüfung damit unmöglich — Neuveröffentlichung
-  bzw. Klärung durch den Nutzer nötig.
+- **⚠ Greasy Fork: altes Skript 595207 ist weg (06.12.2026).** `…/scripts/595207-xdeepseek-token-badge`
+  und die JSON-URL liefern **404**; es fehlt in der eigenen Skriptliste. **Ersatz:** neu angelegt als
+  **609357** (`https://greasyfork.org/de/scripts/609357-xdeepseek-token-badge`), Version 1.3.2,
+  Sprache Deutsch, Sync `automatic` auf `main/xdeepseek-token-badge.user.js` + `main/description.md`
+  (Markdown); Zusatzinfos wurden beim Einrichten gezogen.
